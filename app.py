@@ -1,71 +1,139 @@
 import io
+import zipfile
+import time
+
 import pypdf
 import streamlit as st
 
 st.set_page_config(
-    page_title="Mesclador ZX/YY",
+    page_title="ihatepdf - Mesclador ZX/YY",
     page_icon="📄",
     layout="centered"
 )
 
-st.title("📄 Mesclador ZX / YY")
+st.title("📄 ihatepdf")
+st.subheader("Mesclador ZX / YY")
+
 st.write(
-    "Faça upload do PDF principal (YY) e dos PDFs originais (ZX). "
-    "O sistema adicionará o PDF YY ao final de cada PDF ZX."
+    "Anexa automaticamente um PDF principal (YY) ao final de vários PDFs (ZX)."
 )
 
+# -------------------------
+# Uploads
+# -------------------------
+
 yy_file = st.file_uploader(
-    "Arquivo Principal (YY)",
-    type=["pdf"]
+    "📌 PDF Principal (YY)",
+    type="pdf"
 )
 
 zx_files = st.file_uploader(
-    "Arquivos Originais (ZX)",
-    type=["pdf"],
+    "📂 PDFs Originais (ZX)",
+    type="pdf",
     accept_multiple_files=True
 )
 
 sufixo = st.text_input(
-    "Sufixo dos arquivos finais",
+    "Sufixo dos arquivos",
     value="_MAI"
 )
 
-if st.button("Mesclar PDFs", use_container_width=True):
+# -------------------------
+# Informações
+# -------------------------
+
+if zx_files:
+
+    total_mb = sum(f.size for f in zx_files) / (1024 * 1024)
+
+    st.info(
+        f"""
+Arquivos enviados: **{len(zx_files)}**
+
+Tamanho total: **{total_mb:.2f} MB**
+"""
+    )
+
+# -------------------------
+# Botão principal
+# -------------------------
+
+if st.button("🚀 Mesclar PDFs", use_container_width=True):
 
     if yy_file is None:
-        st.error("Selecione o arquivo principal (YY).")
+        st.error("Selecione o PDF Principal.")
 
     elif not zx_files:
-        st.error("Selecione pelo menos um arquivo ZX.")
+        st.error("Selecione pelo menos um PDF ZX.")
 
     else:
 
-        yy_bytes = yy_file.read()
-        yy_pdf = pypdf.PdfReader(io.BytesIO(yy_bytes))
+        inicio = time.time()
 
-        st.success("Mesclagem concluída!")
+        progress = st.progress(0)
 
-        for zx_file in zx_files:
+        yy_pdf = pypdf.PdfReader(io.BytesIO(yy_file.read()))
 
-            zx_pdf = pypdf.PdfReader(io.BytesIO(zx_file.read()))
-            writer = pypdf.PdfWriter()
+        zip_buffer = io.BytesIO()
 
-            for page in zx_pdf.pages:
-                writer.add_page(page)
+        with zipfile.ZipFile(
+            zip_buffer,
+            "w",
+            zipfile.ZIP_DEFLATED
+        ) as zip_file:
 
-            for page in yy_pdf.pages:
-                writer.add_page(page)
+            total = len(zx_files)
 
-            output = io.BytesIO()
-            writer.write(output)
+            for indice, zx_file in enumerate(zx_files):
 
-            nome_base = zx_file.name.rsplit(".", 1)[0]
-            nome_final = f"{nome_base}{sufixo}.pdf"
+                zx_pdf = pypdf.PdfReader(io.BytesIO(zx_file.read()))
 
-            st.download_button(
-                label=f"⬇️ Baixar {nome_final}",
-                data=output.getvalue(),
-                file_name=nome_final,
-                mime="application/pdf",
-                use_container_width=True
-            )
+                writer = pypdf.PdfWriter()
+
+                for page in zx_pdf.pages:
+                    writer.add_page(page)
+
+                for page in yy_pdf.pages:
+                    writer.add_page(page)
+
+                output = io.BytesIO()
+
+                writer.write(output)
+
+                nome = zx_file.name.rsplit(".", 1)[0]
+
+                nome += sufixo + ".pdf"
+
+                zip_file.writestr(
+                    nome,
+                    output.getvalue()
+                )
+
+                progress.progress((indice + 1) / total)
+
+        tempo = time.time() - inicio
+
+        st.success(
+            f"""
+✅ Processamento concluído!
+
+Arquivos gerados: **{len(zx_files)}**
+
+Tempo: **{tempo:.2f} segundos**
+"""
+        )
+
+        st.download_button(
+            "📦 Baixar Todos (ZIP)",
+            zip_buffer.getvalue(),
+            file_name="PDFs_Mesclados.zip",
+            mime="application/zip",
+            use_container_width=True
+        )
+
+# -------------------------
+# Limpar
+# -------------------------
+
+if st.button("🗑 Limpar Arquivos", use_container_width=True):
+    st.rerun()
